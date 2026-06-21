@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Family Tree</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f5f0e8; --ink: #2c2c2a; --muted: #888780;
+    --line: #ccc9be; --gold: #9E7E4A;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg); color: var(--ink);
+    height: 100vh; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  header {
+    background: #2c2c2a; color: #f5f0e8;
+    padding: 1.4rem 2rem 1.1rem;
+    border-bottom: 3px solid var(--gold);
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 1.35rem; font-weight: 500; letter-spacing: 0.04em; margin-bottom: 0.25rem; }
+  header p { font-size: 0.78rem; color: #b4b2a9; letter-spacing: 0.04em; }
+
+  .bar {
+    display: flex; align-items: center; gap: 14px;
+    padding: 0.7rem 2rem;
+    background: #eae4d8;
+    border-bottom: 0.5px solid var(--line);
+    flex-wrap: wrap; flex-shrink: 0;
+  }
+  .legend { display: flex; gap: 13px; flex-wrap: wrap; font-size: 0.72rem; color: #5f5e5a; align-items: center; }
+  .legend-item { display: flex; align-items: center; gap: 5px; cursor: pointer; transition: opacity 0.2s; }
+  .legend-item.off { opacity: 0.3; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .spacer { flex: 1; }
+  .zoom-ctrl { display: flex; gap: 6px; align-items: center; }
+  .zoom-btn {
+    width: 32px; height: 32px; border-radius: 7px;
+    border: 0.5px solid #b4b2a9; background: var(--bg);
+    cursor: pointer; font-size: 16px; color: #5f5e5a;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .zoom-btn:hover { background: #d3d1c7; }
+  .hint { font-size: 0.7rem; color: var(--muted); }
+
+  .stage {
+    flex: 1; position: relative; overflow: hidden;
+    cursor: grab; background:
+      radial-gradient(circle at 1px 1px, rgba(158,126,74,0.10) 1px, transparent 0);
+    background-size: 26px 26px;
+  }
+  .stage.grabbing { cursor: grabbing; }
+  .canvas {
+    position: absolute; top: 0; left: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+  svg.links { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+
+  .gen-label {
+    position: absolute;
+    font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--muted); font-weight: 500;
+    background: rgba(245,240,232,0.85);
+    padding: 2px 9px; border-radius: 12px;
+  }
+
+  .person {
+    position: absolute;
+    width: 168px;
+    background: #fff;
+    border: 0.5px solid var(--line);
+    border-top: 3px solid var(--clan);
+    border-radius: 11px;
+    padding: 9px 10px 10px;
+    cursor: pointer;
+    transition: box-shadow 0.18s, transform 0.18s, border-color 0.18s;
+    opacity: 0;
+    transform: translateY(14px) scale(0.92);
+  }
+  .person.pop {
+    animation: boxPop 0.5s cubic-bezier(.2,.8,.3,1.1) forwards;
+  }
+  @keyframes boxPop {
+    0% { opacity: 0; transform: translateY(14px) scale(0.92); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .person:hover { box-shadow: 0 5px 18px rgba(0,0,0,0.12); transform: translateY(-2px); z-index: 5; }
+  .person.dim { opacity: 0.2; filter: grayscale(0.6); }
+  .person.sel { box-shadow: 0 0 0 2px var(--clan), 0 5px 18px rgba(0,0,0,0.14); }
+
+  .p-top { display: flex; align-items: center; gap: 9px; }
+  .medallion {
+    width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
+    background: var(--clan); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 500; font-size: 0.76rem; letter-spacing: 0.02em;
+    border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.16);
+  }
+  .p-name { font-size: 0.8rem; font-weight: 500; line-height: 1.2; }
+  .p-dates { font-size: 0.66rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .p-tag {
+    display: inline-block; margin-top: 7px;
+    font-size: 0.6rem; padding: 2px 7px; border-radius: 12px; font-weight: 500;
+  }
+  .t-cherokee { background:#e1f5ee; color:#0f6e56; }
+  .t-notable { background:#faece7; color:#993c1d; }
+  .t-died { background:#f1efe8; color:#5f5e5a; }
+  .t-chief { background:#faeeda; color:#854f0b; }
+
+  .marr-badge {
+    position: absolute;
+    font-size: 0.6rem; color: #993556;
+    background: #fbeaf0; border: 0.5px solid #f0c8d8;
+    padding: 1px 7px; border-radius: 12px;
+    white-space: nowrap; z-index: 3;
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+  .marr-badge.show { opacity: 1; }
+  svg.links { transition: opacity 0.6s ease; }
+  svg.links.hidden { opacity: 0; }
+
+  .detail {
+    position: fixed; right: 1.4rem; bottom: 1.4rem;
+    width: 320px; max-width: calc(100vw - 2.8rem);
+    background: #fffdf8;
+    border: 0.5px solid var(--line);
+    border-left: 4px solid var(--clan, var(--gold));
+    border-radius: 13px;
+    padding: 1rem 1.2rem 1.1rem;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.16);
+    z-index: 100;
+    display: none;
+  }
+  .detail.show { display: block; animation: pop 0.25s ease; }
+  @keyframes pop { from { opacity:0; transform: translateY(14px) scale(0.97);} to {opacity:1; transform:none;} }
+  .detail h3 { font-size: 1.02rem; font-weight: 500; margin-bottom: 3px; padding-right: 22px; }
+  .detail .dd { font-size: 0.76rem; color: var(--muted); margin-bottom: 9px; font-variant-numeric: tabular-nums; }
+  .detail .dn { font-size: 0.83rem; line-height: 1.6; color: #444441; }
+  .detail .rel { font-size: 0.76rem; margin-bottom: 5px; }
+  .detail .rel i { font-size: 13px; vertical-align: -1px; width: 16px; }
+  .rel.sp { color: #993556; } .rel.pa { color: #185fa5; } .rel.ch { color: #3b6d11; }
+  .detail .close {
+    position: absolute; top: 10px; right: 10px;
+    width: 24px; height: 24px; border: none; background: transparent;
+    cursor: pointer; color: var(--muted); font-size: 17px; border-radius: 6px;
+  }
+  .detail .close:hover { background: #ece6da; }
+
+  @media (max-width: 720px) {
+    header, .bar { padding-left: 1rem; padding-right: 1rem; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Family Tree &mdash; Brown to Hardesty</h1>
+  <p>Seven generations &middot; 1726&ndash;1997 &middot; Cherokee Nation &rarr; Tennessee &rarr; Missouri &rarr; Kansas</p>
+</header>
+
+<div class="bar">
+  <div class="legend" id="legend">
+    <span style="font-weight:500;">Lineage:</span>
+    <span class="legend-item" data-line="brown"><span class="legend-dot" style="background:#9E7E4A;"></span>Brown</span>
+    <span class="legend-item" data-line="cherokee"><span class="legend-dot" style="background:#1D9E75;"></span>Cherokee / Ross</span>
+    <span class="legend-item" data-line="hentley"><span class="legend-dot" style="background:#B07030;"></span>Hentley</span>
+    <span class="legend-item" data-line="pogue"><span class="legend-dot" style="background:#7F77DD;"></span>Pogue</span>
+    <span class="legend-item" data-line="radford"><span class="legend-dot" style="background:#D85A30;"></span>Radford</span>
+    <span class="legend-item" data-line="hardesty"><span class="legend-dot" style="background:#3b6d11;"></span>Hardesty</span>
+  </div>
+  <div class="spacer"></div>
+  <span class="hint">drag to pan &middot; scroll to zoom</span>
+  <div class="zoom-ctrl">
+    <button class="zoom-btn" id="zOut" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+    <button class="zoom-btn" id="zFit" aria-label="Fit to screen" title="Fit to screen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/></svg></button>
+    <button class="zoom-btn" id="zIn" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <div class="canvas" id="canvas">
+    <svg class="links" id="links"></svg>
+  </div>
+</div>
+
+<div class="detail" id="detail">
+  <button class="close" id="detClose" aria-label="Close"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+  <h3 id="detName"></h3>
+  <div class="dd" id="detDates"></div>
+  <div id="detRels"></div>
+  <div class="dn" id="detNotes"></div>
+</div>
+
+<script>
+const LC = { cherokee:'#1D9E75', brown:'#9E7E4A', hentley:'#B07030', pogue:'#7F77DD', radford:'#D85A30', hardesty:'#3b6d11' };
+
+const PEOPLE = {
+  alex:   { name:'Alexander W. Brown II', line:'brown', init:'AB', dates:'1738 \u2013 1920', tag:null,
+            notes:'Patriarch of the Brown line as recorded on the document. Father of Thomas Brown.' },
+  thomas: { name:'Thomas Brown', line:'brown', init:'TB', dates:'1726 \u2013 1786 (60)', tag:null,
+            notes:'Earliest dated ancestor. Married Vancy "Nannie" Martin around 1790.' },
+  nannie: { name:'Vancy E. "Nannie" Martin', line:'cherokee', init:'VM', dates:'1770 \u2013 1842 (72)', tag:'cherokee',
+            notes:'Full Blood Cherokee (NA-Ye-HI), Wolf Clan. Married into the Brown family.' },
+  robert: { name:'Robert R. Hentley', line:'hentley', init:'RH', dates:'1790 \u2013 1812 (22)', tag:'died',
+            notes:'Quatie\u2019s first husband. Died at 22, possibly in war (1812).' },
+  quatie: { name:'Quatie E. (Brown) Ross', line:'cherokee', init:'QR', dates:'1791 \u2013 1839 (48)', tag:'notable',
+            notes:'Born Old Cherokee Nation, GA. Full blood Cherokee, Bird Clan (Que-ti). Married first Robert Hentley, then Chief John Ross in 1813. Died on the Trail of Tears at Little Rock, Arkansas.' },
+  john:   { name:'Chief John Ross', line:'cherokee', init:'JR', dates:'b. ~1790', tag:'chief',
+            notes:'Principal Chief of the Cherokee Nation. Married Quatie in 1813.' },
+  fatima: { name:'Fatima Susan Hentley Ross', line:'cherokee', init:'FR', dates:'1812 \u2013 1837 (25)', tag:'cherokee',
+            notes:'Daughter of Robert Hentley and Quatie. Bridges the Ross and Pogue lines. Married Zachariah Pogue in 1830 at 18. Died at 25. She was 19 when William Anderson Pogue was born.' },
+  willA:  { name:'William Allen Ross', line:'cherokee', init:'WA', dates:'b. 1817', tag:null, notes:'Son of Chief John Ross and Quatie.' },
+  nancyj: { name:'Nancy Jane "Jennie" Ross', line:'cherokee', init:'NJ', dates:'b. 1821', tag:null, notes:'Daughter of Chief John Ross and Quatie.' },
+  silas:  { name:'Silas Dean Ross', line:'cherokee', init:'SD', dates:'b. 1829', tag:null, notes:'Son of Chief John Ross and Quatie.' },
+  george: { name:'George Washington Ross', line:'cherokee', init:'GW', dates:'b. 1830', tag:null, notes:'Son of Chief John Ross and Quatie.' },
+  johnjr: { name:'John Ross Jr.', line:'cherokee', init:'JJ', dates:'b. 1832', tag:null, notes:'Son of Chief John Ross and Quatie.' },
+  zach:   { name:'Zachariah Lewis Pogue', line:'pogue', init:'ZP', dates:'1810 \u2013 1877 (67)', tag:null,
+            notes:'Born Lewis Co., TN. Died Reynolds Co., MO. Married Fatima Hentley Ross in 1830.' },
+  wap:    { name:'William Anderson Pogue', line:'pogue', init:'WP', dates:'1831 \u2013 1916 (85)', tag:'notable',
+            notes:'Son of Zachariah Pogue and Fatima. The "Gospel Ranger." Born Maury Co., TN; died Lesterville, MO at 85. Was 4 when his mother Fatima died. Married Mariah Adeline Slade.' },
+  mariah: { name:'Mariah Adeline Slade', line:'pogue', init:'MS', dates:'1848 \u2013 1882 (33)', tag:'died',
+            notes:'Born Sparta, IL. Died from childbirth at 33 in Reynolds Co., MO. Martha was 6 when she died.' },
+  wcarroll:{ name:'William Carroll Radford', line:'radford', init:'WC', dates:'1868 \u2013 1902 (34)', tag:'died',
+            notes:'Born Reynolds Co., MO. Died of pneumonia after falling in a creek at 34. Married Martha Ellen Pogue in 1892. Winnie was 1 when he died.' },
+  martha: { name:'Martha Ellen Pogue', line:'pogue', init:'MP', dates:'1876 \u2013 1972 (96)', tag:'notable',
+            notes:'Daughter of William Anderson Pogue and Mariah. Married William Carroll Radford in Nov 1892 at 16. Was 6 when her mother died. Lived to 96.' },
+  winnie: { name:'Winnie Edith Radford', line:'radford', init:'WE', dates:'1901 \u2013 1997 (89)', tag:null,
+            notes:'Daughter of William Carroll Radford and Martha. Born Mulberry, KS. Married Glen Leroy Hardesty in 1916. Died at 89.' },
+  evar:   { name:'Eva R.', line:'pogue', init:'ER', dates:'1894 \u2013 1975', tag:null, notes:'Daughter of William Carroll Radford and Martha. Born in Missouri.' },
+  glenw:  { name:'Glen W.', line:'pogue', init:'GW', dates:'1898 \u2013 1964 (65)', tag:null, notes:'Child of William Carroll Radford and Martha. Married Wilbert Green.' },
+  glenh:  { name:'Glen Leroy Hardesty', line:'hardesty', init:'GH', dates:'1899 \u2013 1975', tag:null,
+            notes:'Born Columbus, KS. Married Winnie Edith Radford on 11/25/1916 at Fort Scott, KS. Seven children. Buried Rosebank Cemetery.' },
+  marie:  { name:'Marie Ellen', line:'hardesty', init:'ME', dates:'b. 1918', tag:null, notes:'Eldest of the seven Hardesty children.' },
+  marjorie:{ name:'Marjorie Helen', line:'hardesty', init:'MH', dates:'1921 \u2013 2005', tag:null, notes:'One of the seven Hardesty children.' },
+  glenjr: { name:'Glen Leroy Jr.', line:'hardesty', init:'GJ', dates:'b. 1926', tag:null, notes:'One of the seven Hardesty children.' },
+  harold: { name:'William Harold', line:'hardesty', init:'WH', dates:'b. 1929', tag:null, notes:'One of the seven Hardesty children.' },
+  richard:{ name:'Richard', line:'hardesty', init:'RH', dates:'1933 \u2013 1987', tag:'died', notes:'One of the seven Hardesty children.' },
+  donald: { name:'Donald Lee', line:'hardesty', init:'DL', dates:'b. ~1935', tag:null, notes:'Youngest of the listed Hardesty children.' }
+};
+
+const MARRIAGES = [
+  { a:'thomas', b:'nannie', label:'m. ~1790', kids:['quatie'] },
+  { a:'robert', b:'quatie', label:'m. 1st', kids:['fatima'] },
+  { a:'quatie', b:'john', label:'m. 1813', kids:['willA','nancyj','silas','george','johnjr'] },
+  { a:'zach', b:'fatima', label:'m. 1830', kids:['wap'] },
+  { a:'wap', b:'mariah', label:'m. 1892', kids:['martha'] },
+  { a:'wcarroll', b:'martha', label:'m. 1892', kids:['winnie','evar','glenw'] },
+  { a:'glenh', b:'winnie', label:'m. 1916', kids:['marie','marjorie','glenjr','harold','richard','donald'] }
+];
+
+const soloParent = [ { parent:'alex', child:'thomas' } ];
+
+const PW = 168, PH = 78, GEN_GAP = 150, SPOUSE_GAP = 24, SIB_GAP = 18, COUPLE_GAP = 70;
+
+const GENS = [
+  ['alex'],
+  ['thomas','nannie'],
+  ['robert','quatie','john'],
+  ['fatima','willA','nancyj','silas','george','johnjr','zach'],
+  ['wap','mariah'],
+  ['wcarroll','martha'],
+  ['winnie','evar','glenw','glenh'],
+  ['marie','marjorie','glenjr','harold','richard','donald']
+];
+
+const order = [
+  ['alex'],
+  ['thomas','nannie'],
+  ['robert','quatie','john'],
+  ['zach','fatima','willA','nancyj','silas','george','johnjr'],
+  ['wap','mariah'],
+  ['wcarroll','martha'],
+  ['glenh','winnie','evar','glenw'],
+  ['marie','marjorie','glenjr','harold','richard','donald']
+];
+
+const couples = {};
+MARRIAGES.forEach(m => { couples[m.a] = m; couples[m.b] = m; });
+
+const pos = {};
+const canvas = document.getElementById('canvas');
+const linksSvg = document.getElementById('links');
+
+function layout() {
+  let rowWidths = [];
+  order.forEach((row) => {
+    let w = 0;
+    let i = 0;
+    while (i < row.length) {
+      const id = row[i];
+      const m = couples[id];
+      const partner = m ? (m.a === id ? m.b : m.a) : null;
+      const partnerNext = partner && row[i+1] === partner;
+      if (partnerNext) {
+        w += PW*2 + SPOUSE_GAP + COUPLE_GAP;
+        i += 2;
+      } else {
+        w += PW + SIB_GAP;
+        i += 1;
+      }
+    }
+    rowWidths.push(w);
+  });
+
+  const maxW = Math.max(...rowWidths);
+  order.forEach((row, gi) => {
+    const y = 46 + gi * (PH + GEN_GAP);
+    let x = (maxW - rowWidths[gi]) / 2 + 30;
+    let i = 0;
+    while (i < row.length) {
+      const id = row[i];
+      const m = couples[id];
+      const partner = m ? (m.a === id ? m.b : m.a) : null;
+      const partnerNext = partner && row[i+1] === partner;
+      if (partnerNext) {
+        pos[id] = { x, y };
+        pos[partner] = { x: x + PW + SPOUSE_GAP, y };
+        x += PW*2 + SPOUSE_GAP + COUPLE_GAP;
+        i += 2;
+      } else {
+        pos[id] = { x, y };
+        x += PW + SIB_GAP;
+        i += 1;
+      }
+    }
+  });
+
+  return { width: maxW + 60, height: 46 + order.length * (PH + GEN_GAP) };
+}
+
+const TAGS = { cherokee:['t-cherokee','Cherokee'], notable:['t-notable','Notable'], died:['t-died','Died young'], chief:['t-chief','Chief'] };
+
+function render() {
+  const dims = layout();
+  canvas.style.width = dims.width + 'px';
+  canvas.style.height = dims.height + 'px';
+  linksSvg.setAttribute('width', dims.width);
+  linksSvg.setAttribute('height', dims.height);
+  linksSvg.setAttribute('viewBox', `0 0 ${dims.width} ${dims.height}`);
+
+  const genNames = ['Gen 1','Gen 2','Gen 3','Gen 4','Gen 5','Gen 6','Gen 7','Gen 8'];
+  order.forEach((row, gi) => {
+    const y = 46 + gi * (PH + GEN_GAP);
+    const lab = document.createElement('div');
+    lab.className = 'gen-label';
+    lab.style.left = '6px';
+    lab.style.top = (y - 26) + 'px';
+    lab.textContent = genNames[gi];
+    canvas.appendChild(lab);
+  });
+
+  let svgParts = '';
+
+  soloParent.forEach(sp => {
+    const p = pos[sp.parent], c = pos[sp.child];
+    if (!p || !c) return;
+    const x1 = p.x + PW/2, y1 = p.y + PH;
+    const x2 = c.x + PW/2, y2 = c.y;
+    const my = (y1 + y2) / 2;
+    svgParts += `<path d="M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}" fill="none" stroke="#c0b69e" stroke-width="2"/>`;
+  });
+
+  MARRIAGES.forEach(m => {
+    const pa = pos[m.a], pb = pos[m.b];
+    if (!pa || !pb) return;
+    const midY = pa.y + PH/2;
+    const ax = pa.x + PW, bx = pb.x;
+    let joinX;
+    if (Math.abs(pa.y - pb.y) < 1 && Math.abs((pb.x) - (pa.x+PW)) <= SPOUSE_GAP + 2) {
+      svgParts += `<line x1="${ax}" y1="${midY}" x2="${bx}" y2="${midY}" stroke="#993556" stroke-width="2.5"/>`;
+      joinX = (ax + bx) / 2;
+    } else {
+      const lx = Math.min(pa.x, pb.x) + PW/2;
+      const rx = Math.max(pa.x, pb.x) + PW/2;
+      const dy = pa.y + PH + 16;
+      svgParts += `<path d="M${lx},${pa.y+PH} L${lx},${dy} L${rx},${dy} L${rx},${pb.y+PH}" fill="none" stroke="#993556" stroke-width="2.5" stroke-dasharray="5 4"/>`;
+      joinX = (lx + rx) / 2;
+    }
+
+    if (m.kids && m.kids.length) {
+      const kidPos = m.kids.map(k => pos[k]).filter(Boolean);
+      if (!kidPos.length) return;
+      const dropY = midY + PH/2 + 26;
+      svgParts += `<line x1="${joinX}" y1="${midY}" x2="${joinX}" y2="${dropY}" stroke="#c0b69e" stroke-width="2"/>`;
+      const xs = kidPos.map(k => k.x + PW/2);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      svgParts += `<line x1="${minX}" y1="${dropY}" x2="${maxX}" y2="${dropY}" stroke="#c0b69e" stroke-width="2"/>`;
+      kidPos.forEach(k => {
+        svgParts += `<line x1="${k.x+PW/2}" y1="${dropY}" x2="${k.x+PW/2}" y2="${k.y}" stroke="#c0b69e" stroke-width="2"/>`;
+      });
+    }
+  });
+
+  linksSvg.innerHTML = svgParts;
+
+  const genOf = {};
+  order.forEach((row, gi) => row.forEach(id => { genOf[id] = gi; }));
+
+  Object.keys(PEOPLE).forEach(id => {
+    if (!pos[id]) return;
+    const p = PEOPLE[id], pt = pos[id];
+    const el = document.createElement('div');
+    el.className = 'person';
+    el.style.setProperty('--clan', LC[p.line]);
+    el.style.left = pt.x + 'px';
+    el.style.top = pt.y + 'px';
+    el.dataset.id = id;
+    el.dataset.gen = genOf[id] != null ? genOf[id] : 0;
+    el.dataset.line = p.line;
+    let tagHtml = '';
+    if (p.tag && TAGS[p.tag]) tagHtml = `<span class="p-tag ${TAGS[p.tag][0]}">${TAGS[p.tag][1]}</span>`;
+    el.innerHTML = `
+      <div class="p-top">
+        <div class="medallion">${p.init}</div>
+        <div><div class="p-name">${p.name}</div><div class="p-dates">${p.dates}</div></div>
+      </div>${tagHtml}`;
+    el.addEventListener('click', (e) => { e.stopPropagation(); showDetail(id); });
+    canvas.appendChild(el);
+  });
+
+  MARRIAGES.forEach(m => {
+    const pa = pos[m.a], pb = pos[m.b];
+    if (!pa || !pb) return;
+    let cx, cy;
+    if (Math.abs(pa.y - pb.y) < 1) {
+      cx = (pa.x + PW + pb.x) / 2;
+      cy = pa.y + PH/2;
+    } else { return; }
+    const badge = document.createElement('div');
+    badge.className = 'marr-badge';
+    badge.style.left = cx + 'px';
+    badge.style.top = cy + 'px';
+    badge.textContent = m.label;
+    canvas.appendChild(badge);
+  });
+
+  return dims;
+}
+
+function relationsOf(id) {
+  const rels = { spouse:[], parents:[], children:[] };
+  MARRIAGES.forEach(m => {
+    if (m.a === id) rels.spouse.push(m.b);
+    if (m.b === id) rels.spouse.push(m.a);
+    if (m.kids && m.kids.includes(id)) { rels.parents.push(m.a, m.b); }
+    if (m.a === id || m.b === id) { (m.kids||[]).forEach(k => rels.children.push(k)); }
+  });
+  soloParent.forEach(sp => {
+    if (sp.child === id) rels.parents.push(sp.parent);
+    if (sp.parent === id) rels.children.push(sp.child);
+  });
+  return rels;
+}
+
+const detail = document.getElementById('detail');
+function showDetail(id) {
+  const p = PEOPLE[id];
+  detail.style.setProperty('--clan', LC[p.line]);
+  document.getElementById('detName').textContent = p.name;
+  document.getElementById('detDates').textContent = p.dates;
+  const r = relationsOf(id);
+  const ICO = {
+    up:'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><line x1="12" y1="19" x2="12" y2="6"/><polyline points="6 12 12 6 18 12"/></svg>',
+    heart:'<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="none" style="vertical-align:-2px;margin-right:4px"><path d="M12 21s-7-4.5-9.5-9C1 9 2.5 5.5 6 5.5c2 0 3.2 1.2 4 2.3.8-1.1 2-2.3 4-2.3 3.5 0 5 3.5 3.5 6.5C19 16.5 12 21 12 21z"/></svg>',
+    down:'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><line x1="12" y1="5" x2="12" y2="18"/><polyline points="6 12 12 18 18 12"/></svg>'
+  };
+  let relHtml = '';
+  if (r.parents.length) relHtml += `<div class="rel pa">${ICO.up}Child of ${r.parents.map(x=>PEOPLE[x].name).join(' & ')}</div>`;
+  if (r.spouse.length) relHtml += `<div class="rel sp">${ICO.heart}Married ${r.spouse.map(x=>PEOPLE[x].name).join(', ')}</div>`;
+  if (r.children.length) relHtml += `<div class="rel ch">${ICO.down}Children: ${r.children.map(x=>PEOPLE[x].name).join(', ')}</div>`;
+  document.getElementById('detRels').innerHTML = relHtml;
+  document.getElementById('detNotes').textContent = p.notes;
+  detail.classList.add('show');
+
+  document.querySelectorAll('.person').forEach(el => {
+    el.classList.toggle('sel', el.dataset.id === id);
+  });
+}
+document.getElementById('detClose').addEventListener('click', () => {
+  detail.classList.remove('show');
+  document.querySelectorAll('.person').forEach(el => el.classList.remove('sel'));
+});
+
+const dims = render();
+
+const stage = document.getElementById('stage');
+let scale = 1, tx = 0, ty = 0;
+let isDown = false, sx = 0, sy = 0, stx = 0, sty = 0, moved = false;
+
+function applyTransform() {
+  canvas.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+}
+function fit() {
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const s = Math.min(sw / dims.width, sh / dims.height) * 0.92;
+  scale = Math.min(Math.max(s, 0.2), 1);
+  tx = (sw - dims.width * scale) / 2;
+  ty = 20;
+  applyTransform();
+}
+
+stage.addEventListener('mousedown', (e) => { isDown = true; moved = false; sx = e.clientX; sy = e.clientY; stx = tx; sty = ty; stage.classList.add('grabbing'); });
+window.addEventListener('mousemove', (e) => {
+  if (!isDown) return;
+  tx = stx + (e.clientX - sx); ty = sty + (e.clientY - sy);
+  if (Math.abs(e.clientX-sx) > 3 || Math.abs(e.clientY-sy) > 3) moved = true;
+  applyTransform();
+});
+window.addEventListener('mouseup', () => { isDown = false; stage.classList.remove('grabbing'); });
+
+stage.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = stage.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const delta = -e.deltaY * 0.0015;
+  const ns = Math.min(Math.max(scale * (1 + delta), 0.2), 2.5);
+  const ratio = ns / scale;
+  tx = mx - (mx - tx) * ratio;
+  ty = my - (my - ty) * ratio;
+  scale = ns;
+  applyTransform();
+}, { passive: false });
+
+let touchDist = 0;
+stage.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) { isDown = true; moved=false; sx = e.touches[0].clientX; sy = e.touches[0].clientY; stx = tx; sty = ty; }
+  else if (e.touches.length === 2) { isDown = false; touchDist = Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY); }
+}, { passive: true });
+stage.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 1 && isDown) {
+    tx = stx + (e.touches[0].clientX - sx); ty = sty + (e.touches[0].clientY - sy);
+    if (Math.abs(e.touches[0].clientX-sx)>3) moved=true;
+    applyTransform();
+  } else if (e.touches.length === 2) {
+    const nd = Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY);
+    if (touchDist) {
+      const ns = Math.min(Math.max(scale * (nd/touchDist), 0.2), 2.5);
+      const rect = stage.getBoundingClientRect();
+      const mx = (e.touches[0].clientX+e.touches[1].clientX)/2 - rect.left;
+      const my = (e.touches[0].clientY+e.touches[1].clientY)/2 - rect.top;
+      const ratio = ns/scale;
+      tx = mx - (mx - tx)*ratio; ty = my - (my - ty)*ratio;
+      scale = ns;
+    }
+    touchDist = nd; applyTransform();
+  }
+}, { passive: true });
+stage.addEventListener('touchend', () => { isDown = false; touchDist = 0; });
+
+document.getElementById('zIn').addEventListener('click', () => zoomBtn(1.25));
+document.getElementById('zOut').addEventListener('click', () => zoomBtn(0.8));
+document.getElementById('zFit').addEventListener('click', fit);
+function zoomBtn(f) {
+  const cx = stage.clientWidth/2, cy = stage.clientHeight/2;
+  const ns = Math.min(Math.max(scale*f, 0.2), 2.5);
+  const ratio = ns/scale;
+  tx = cx - (cx - tx)*ratio; ty = cy - (cy - ty)*ratio;
+  scale = ns; applyTransform();
+}
+
+document.querySelectorAll('.legend-item').forEach(li => {
+  const offSet = new Set();
+  li.addEventListener('click', () => {
+    const line = li.dataset.line;
+    li.classList.toggle('off');
+    const anyOff = document.querySelectorAll('.legend-item.off').length > 0;
+    const offLines = new Set(Array.from(document.querySelectorAll('.legend-item.off')).map(x => x.dataset.line));
+    document.querySelectorAll('.person').forEach(el => {
+      el.classList.toggle('dim', offLines.has(el.dataset.line));
+    });
+  });
+});
+
+fit();
+
+linksSvg.classList.add('hidden');
+function runEntrance() {
+  const byGen = {};
+  document.querySelectorAll('.person').forEach(el => {
+    const g = parseInt(el.dataset.gen);
+    (byGen[g] = byGen[g] || []).push(el);
+  });
+  const gens = Object.keys(byGen).map(Number).sort((a,b)=>a-b);
+  const GEN_DELAY = 220, BOX_STAGGER = 55;
+  gens.forEach(g => {
+    byGen[g].forEach((el, i) => {
+      setTimeout(() => el.classList.add('pop'), g * GEN_DELAY + i * BOX_STAGGER);
+    });
+  });
+  const totalDelay = (gens.length - 1) * GEN_DELAY + 300;
+  setTimeout(() => {
+    linksSvg.classList.remove('hidden');
+    document.querySelectorAll('.marr-badge').forEach(b => b.classList.add('show'));
+  }, totalDelay);
+}
+requestAnimationFrame(() => requestAnimationFrame(runEntrance));
+
+window.addEventListener('resize', () => {});
+</script>
+</body>
+</html>
